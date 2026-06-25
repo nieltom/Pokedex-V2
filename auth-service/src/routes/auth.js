@@ -66,15 +66,62 @@ app.post('/auth/login', async (req, res) => {
 
     // Gerar token JWT
     const token = jwt.sign(
-      { id: user.id, username: user.username },
+      { id: user.id, username: user.username, role: user.role },
       JWT_SECRET,
       { expiresIn: '1h' } // expiração curta
     );
 
     logger.info('Usuário autenticado com sucesso', { username, userId: user.id });
-    return res.json({ token, user: { id: user.id, username: user.username } });
+    return res.json({ token, user: { id: user.id, username: user.username, role: user.role } });
   } catch (error) {
     logger.error('Erro interno no servidor ao tentar login', error, { username });
+    return res.status(500).json({ error: 'Erro interno no servidor.' });
+  }
+});
+
+// Endpoint de Registro de Usuário
+app.post('/auth/register', async (req, res) => {
+  const { username, password, role } = req.body;
+
+  if (!username || !password) {
+    return res.status(400).json({ error: 'Preenchimento obrigatório: Usuário e senha.' });
+  }
+
+  const sanitizedUsername = username.trim();
+  if (sanitizedUsername.length < 3) {
+    return res.status(400).json({ error: 'O nome do usuário deve ter pelo menos 3 caracteres.' });
+  }
+
+  const sanitizedRole = role === 'admin' ? 'admin' : 'user';
+
+  try {
+    const exists = await User.findOne({ where: { username: sanitizedUsername } });
+    if (exists) {
+      return res.status(400).json({ error: 'Este nome de usuário já está cadastrado.' });
+    }
+
+    const passwordHash = await bcrypt.hash(password, 10);
+    const newUser = await User.create({
+      username: sanitizedUsername,
+      passwordHash,
+      role: sanitizedRole
+    });
+
+    logger.info('Novo usuário cadastrado com sucesso', { username: newUser.username, userId: newUser.id, role: newUser.role });
+
+    // Gerar token JWT para efetuar auto-login
+    const token = jwt.sign(
+      { id: newUser.id, username: newUser.username, role: newUser.role },
+      JWT_SECRET,
+      { expiresIn: '1h' }
+    );
+
+    return res.status(201).json({ 
+      token, 
+      user: { id: newUser.id, username: newUser.username, role: newUser.role } 
+    });
+  } catch (error) {
+    logger.error('Erro ao registrar usuário', error, { username: sanitizedUsername });
     return res.status(500).json({ error: 'Erro interno no servidor.' });
   }
 });
@@ -87,6 +134,9 @@ app.post('/auth/validate', async (req, res) => {
   }
 
   const token = authHeader.split(' ')[1];
+  if (!token || token === 'null' || token === 'undefined') {
+    return res.status(401).json({ valid: false, error: 'Token ausente ou malformatado.' });
+  }
 
   if (tokenBlacklist.has(token)) {
     return res.status(401).json({ valid: false, error: 'Token revogado/inválido.' });
@@ -109,11 +159,26 @@ app.post('/auth/logout', (req, res) => {
   }
 
   const token = authHeader.split(' ')[1];
-  tokenBlacklist.add(token);
+  if (token && token !== 'null' && token !== 'undefined') {
+    tokenBlacklist.add(token);
+  }
 
   // Opcional: limpar tokens muito antigos da blacklist se necessário, mas por ser em memória e para teste, manter simples.
   logger.info('Token revogado com sucesso no logout');
   return res.json({ message: 'Logout efetuado com sucesso.' });
+});
+
+// Endpoint para obter a lista de todos os usuários (usado pelo resource-service para mapear IDs para nomes)
+app.get('/auth/users', async (req, res) => {
+  try {
+    const users = await User.findAll({
+      attributes: ['id', 'username', 'role']
+    });
+    return res.json(users);
+  } catch (error) {
+    logger.error('Erro ao obter listagem de usuários', error);
+    return res.status(500).json({ error: 'Erro interno no servidor.' });
+  }
 });
 
 // Health check endpoint
@@ -128,7 +193,7 @@ async function startServer() {
     logger.info('Conexão com banco de dados SQLite (auth-service) estabelecida.');
 
     // Sincronizar modelos
-    await sequelize.sync();
+    await sequelize.sync({ alter: true });
 
     // Alimentar banco de dados de teste (Seed)
     const userCount = await User.count();
@@ -139,9 +204,9 @@ async function startServer() {
       const trainerHash = await bcrypt.hash('trainer123', 10);
 
       await User.bulkCreate([
-        { username: 'admin', passwordHash: adminHash },
-        { username: 'trainer1', passwordHash: trainerHash },
-        { username: 'trainer2', passwordHash: trainerHash }
+        { username: 'admin', passwordHash: adminHash, role: 'admin' },
+        { username: 'trainer1', passwordHash: trainerHash, role: 'user' },
+        { username: 'trainer2', passwordHash: trainerHash, role: 'user' }
       ]);
       logger.info('Usuários de teste criados com sucesso: admin/admin123, trainer1/trainer123, trainer2/trainer123');
     }

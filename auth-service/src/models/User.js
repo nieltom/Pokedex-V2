@@ -15,6 +15,11 @@ export const User = sequelize.define('User', {
   passwordHash: {
     type: DataTypes.STRING,
     allowNull: false
+  },
+  role: {
+    type: DataTypes.STRING,
+    allowNull: false,
+    defaultValue: 'user'
   }
 }, {
   timestamps: true

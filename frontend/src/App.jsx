@@ -19,22 +19,42 @@ import {
   ListItemText,
   Paper,
   Stack,
-  Divider
+  Divider,
+  Radio,
+  RadioGroup,
+  FormControlLabel,
+  FormControl,
+  FormLabel,
+  Chip
 } from '@mui/material';
 import ExitToAppIcon from '@mui/icons-material/ExitToApp';
 import AddIcon from '@mui/icons-material/Add';
 import FiberManualRecordIcon from '@mui/icons-material/FiberManualRecord';
 
 function LoginScreen() {
-  const { login, error, loading } = useContext(PokemonContext);
+  const { login, register, error, setError, loading } = useContext(PokemonContext);
+  const [isRegisterMode, setIsRegisterMode] = useState(false);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [role, setRole] = useState('user');
 
-  const handleLoginSubmit = (e) => {
+  const handleSubmit = (e) => {
     e.preventDefault();
     if (username.trim() && password.trim()) {
-      login(username, password);
+      if (isRegisterMode) {
+        register(username, password, role);
+      } else {
+        login(username, password);
+      }
     }
+  };
+
+  const toggleMode = () => {
+    setIsRegisterMode(!isRegisterMode);
+    setUsername('');
+    setPassword('');
+    setRole('user');
+    setError(null);
   };
 
   return (
@@ -56,13 +76,13 @@ function LoginScreen() {
       </Box>
 
       <Typography variant="h5" sx={{ fontWeight: 'bold', mb: 1, color: '#dc0a2d' }}>
-        POKÉDEX LOGIN
+        {isRegisterMode ? 'CADASTRO POKÉDEX' : 'POKÉDEX LOGIN'}
       </Typography>
       <Typography variant="caption" sx={{ color: '#666', mb: 3, display: 'block' }}>
-        Área restrita para treinadores autorizados
+        {isRegisterMode ? 'Crie sua credencial de treinador' : 'Área restrita para treinadores autorizados'}
       </Typography>
 
-      <form onSubmit={handleLoginSubmit}>
+      <form onSubmit={handleSubmit}>
         <Stack spacing={2}>
           <TextField
             label="Usuário"
@@ -85,6 +105,31 @@ function LoginScreen() {
             fullWidth
             required
           />
+          
+          {isRegisterMode && (
+            <FormControl component="fieldset" sx={{ textAlign: 'left', mt: 1 }}>
+              <FormLabel component="legend" sx={{ fontSize: '0.75rem', fontWeight: 'bold', color: '#555' }}>
+                Perfil do Treinador:
+              </FormLabel>
+              <RadioGroup
+                row
+                value={role}
+                onChange={(e) => setRole(e.target.value)}
+              >
+                <FormControlLabel 
+                  value="user" 
+                  control={<Radio size="small" sx={{ color: '#dc0a2d', '&.Mui-checked': { color: '#dc0a2d' } }} />} 
+                  label={<Typography sx={{ fontSize: '0.8rem' }}>Comum</Typography>} 
+                />
+                <FormControlLabel 
+                  value="admin" 
+                  control={<Radio size="small" sx={{ color: '#dc0a2d', '&.Mui-checked': { color: '#dc0a2d' } }} />} 
+                  label={<Typography sx={{ fontSize: '0.8rem' }}>Admin</Typography>} 
+                />
+              </RadioGroup>
+            </FormControl>
+          )}
+
           {error && (
             <Typography variant="caption" color="error" sx={{ fontWeight: 'bold' }}>
               {error}
@@ -96,10 +141,24 @@ function LoginScreen() {
             disabled={loading}
             sx={{ bgcolor: '#dc0a2d', '&:hover': { bgcolor: '#b80824' }, fontWeight: 'bold' }}
           >
-            {loading ? 'Entrando...' : 'Entrar na Pokedex'}
+            {loading 
+              ? (isRegisterMode ? 'Cadastrando...' : 'Entrando...') 
+              : (isRegisterMode ? 'Criar Conta' : 'Entrar na Pokedex')}
           </Button>
         </Stack>
       </form>
+
+      <Box sx={{ mt: 2 }}>
+        <Button 
+          variant="text" 
+          size="small" 
+          onClick={toggleMode}
+          disabled={loading}
+          sx={{ color: '#555', fontSize: '0.75rem', textDecoration: 'underline', '&:hover': { bgcolor: 'transparent', textDecoration: 'underline' } }}
+        >
+          {isRegisterMode ? 'Já possui conta? Entrar' : 'Não tem conta? Cadastrar-se'}
+        </Button>
+      </Box>
 
       <Divider sx={{ my: 3 }} />
       
@@ -292,8 +351,20 @@ function Pokemain() {
         {/* Header de Info */}
         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
           <Box>
-            <Typography variant="body1" sx={{ fontWeight: 'bold', color: '#333' }}>
+            <Typography component="div" variant="body1" sx={{ fontWeight: 'bold', color: '#333', display: 'flex', alignItems: 'center', gap: 1 }}>
               Treinador: {user?.username}
+              <Chip 
+                label={user?.role === 'admin' ? 'ADMIN' : 'COMUM'} 
+                size="small" 
+                color={user?.role === 'admin' ? 'secondary' : 'default'} 
+                sx={{ 
+                  fontSize: '0.65rem', 
+                  height: '18px', 
+                  fontWeight: 'bold',
+                  bgcolor: user?.role === 'admin' ? '#9c27b0' : undefined,
+                  color: user?.role === 'admin' ? '#fff' : undefined
+                }} 
+              />
             </Typography>
             <Typography variant="caption" sx={{ color: '#666' }}>
               ID de Sessão: #{user?.id}
@@ -370,7 +441,7 @@ function Pokemain() {
                           fontSize: '0.85rem'
                         } 
                       }}
-                      secondary={`ID: ${poke.id} | Criador: ${poke.ownerId} ${isPokeOwner ? '(Você)' : ''}`}
+                      secondary={`ID: ${poke.id} | Criador: ${poke.ownerName || poke.ownerId} ${isPokeOwner ? '(Você)' : ''}`}
                       secondaryTypographyProps={{ style: { fontSize: '0.7rem' } }}
                     />
                   </ListItemButton>

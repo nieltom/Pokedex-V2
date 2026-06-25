@@ -67,8 +67,9 @@ export const PokemonCard = () => {
     );
   }
 
-  // Verifica se o usuário autenticado é o criador do registro
+  // Verifica se o usuário autenticado é o criador do registro ou se é administrador
   const isOwner = pokemonData.ownerId === user?.id;
+  const canEdit = isOwner || user?.role === 'admin';
 
   const handleDeleteConfirm = async () => {
     try {
@@ -116,7 +117,7 @@ export const PokemonCard = () => {
           position: 'relative',
           boxShadow: 'inset 2px 2px 5px rgba(0,0,0,0.3)'
         }}>
-          {isOwner && (
+          {isOwner ? (
             <Chip 
               label="SEU" 
               size="small" 
@@ -130,7 +131,22 @@ export const PokemonCard = () => {
                 height: '18px'
               }} 
             />
-          )}
+          ) : user?.role === 'admin' ? (
+            <Chip 
+              label="ADMIN" 
+              size="small" 
+              color="secondary" 
+              sx={{ 
+                position: 'absolute', 
+                top: 5, 
+                right: 5, 
+                fontWeight: 'bold', 
+                fontSize: '0.65rem',
+                height: '18px',
+                bgcolor: '#9c27b0'
+              }} 
+            />
+          ) : null}
           <img 
             src={pokemonData.sprites?.front_default} 
             alt={pokemonData.name}
@@ -147,7 +163,7 @@ export const PokemonCard = () => {
         </Typography>
 
         <Typography variant="caption" sx={{ color: '#666', display: 'block', mb: 1 }}>
-          Criador ID: {pokemonData.ownerId} {isOwner ? '(Você)' : ''}
+          Criador: {pokemonData.ownerName || pokemonData.ownerId} {isOwner ? '(Você)' : ''}
         </Typography>
 
         {/* Stats */}
@@ -171,8 +187,8 @@ export const PokemonCard = () => {
         </Typography>
       </Box>
 
-      {/* Botões de Ação do Proprietário */}
-      {isOwner && (
+      {/* Botões de Ação do Proprietário ou Admin */}
+      {canEdit && (
         <Box sx={{ display: 'flex', gap: 1, mt: 1.5, justifyContent: 'center' }}>
           <Button 
             size="small" 

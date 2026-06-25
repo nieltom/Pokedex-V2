@@ -29,7 +29,9 @@ export const PokemonProvider = ({ children }) => {
       });
       if (!response.ok) {
         const errData = await response.json();
-        throw new Error(errData.error || 'Erro ao carregar lista de Pokémon.');
+        const errMsg = errData.error || 'Erro ao carregar lista de Pokémon.';
+        checkTokenError(response.status, errMsg);
+        throw new Error(errMsg);
       }
       const data = await response.json();
       setPokemonList(data);
@@ -59,12 +61,52 @@ export const PokemonProvider = ({ children }) => {
         throw new Error(errData.error || 'Falha na autenticação.');
       }
       const data = await response.json();
-      const userData = { id: data.user.id, username: data.user.username, token: data.token };
+      const userData = { 
+        id: data.user.id, 
+        username: data.user.username, 
+        role: data.user.role, 
+        token: data.token 
+      };
       setUser(userData);
       localStorage.setItem('poke_user', JSON.stringify(userData));
       
       // Carrega listagem inicial
       await fetchPokemonList(data.token);
+    } catch (err) {
+      setError(err.message);
+      throw err;
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Efetua registro de novo usuário
+  const register = async (username, password, role = 'user') => {
+    setLoading(true);
+    setError(null);
+    try {
+      const response = await fetch('http://localhost:5001/auth/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password, role })
+      });
+      if (!response.ok) {
+        const errData = await response.json();
+        throw new Error(errData.error || 'Falha ao cadastrar usuário.');
+      }
+      const data = await response.json();
+      const userData = { 
+        id: data.user.id, 
+        username: data.user.username, 
+        role: data.user.role, 
+        token: data.token 
+      };
+      setUser(userData);
+      localStorage.setItem('poke_user', JSON.stringify(userData));
+      
+      // Carrega listagem inicial
+      await fetchPokemonList(data.token);
+      return userData;
     } catch (err) {
       setError(err.message);
       throw err;
@@ -99,6 +141,22 @@ export const PokemonProvider = ({ children }) => {
     }
   };
 
+  // Auxiliar para detectar erro de token/autenticação e forçar logout
+  const checkTokenError = (status, errorMsg) => {
+    if (status === 401 && errorMsg && (
+      errorMsg.toLowerCase().includes('revogado') || 
+      errorMsg.toLowerCase().includes('inválido') || 
+      errorMsg.toLowerCase().includes('expirado') ||
+      errorMsg.toLowerCase().includes('ausente') ||
+      errorMsg.toLowerCase().includes('malformatado') ||
+      errorMsg.toLowerCase().includes('negado')
+    )) {
+      logout();
+      return true;
+    }
+    return false;
+  };
+
   // Busca um Pokémon por nome/id
   const searchPokemon = async (query) => {
     if (!query || query.trim() === '') {
@@ -115,7 +173,9 @@ export const PokemonProvider = ({ children }) => {
       });
       if (!response.ok) {
         const errData = await response.json();
-        throw new Error(errData.error || 'Pokémon não encontrado.');
+        const errMsg = errData.error || 'Pokémon não encontrado.';
+        checkTokenError(response.status, errMsg);
+        throw new Error(errMsg);
       }
       const data = await response.json();
       setPokemonData(data);
@@ -141,7 +201,9 @@ export const PokemonProvider = ({ children }) => {
       });
       if (!response.ok) {
         const errData = await response.json();
-        throw new Error(errData.error || 'Erro ao cadastrar Pokémon.');
+        const errMsg = errData.error || 'Erro ao cadastrar Pokémon.';
+        checkTokenError(response.status, errMsg);
+        throw new Error(errMsg);
       }
       const newPoke = await response.json();
       // Nota: A atualização do estado list será feita automaticamente via WebSocket,
@@ -171,7 +233,9 @@ export const PokemonProvider = ({ children }) => {
       });
       if (!response.ok) {
         const errData = await response.json();
-        throw new Error(errData.error || 'Erro ao atualizar Pokémon.');
+        const errMsg = errData.error || 'Erro ao atualizar Pokémon.';
+        checkTokenError(response.status, errMsg);
+        throw new Error(errMsg);
       }
       const updatedPoke = await response.json();
       setPokemonData(updatedPoke);
@@ -195,7 +259,9 @@ export const PokemonProvider = ({ children }) => {
       });
       if (!response.ok) {
         const errData = await response.json();
-        throw new Error(errData.error || 'Erro ao excluir Pokémon.');
+        const errMsg = errData.error || 'Erro ao excluir Pokémon.';
+        checkTokenError(response.status, errMsg);
+        throw new Error(errMsg);
       }
       // Se o excluído era o atual, selecionamos outro
       const remaining = pokemonList.filter(p => p.id !== id);
@@ -320,6 +386,7 @@ export const PokemonProvider = ({ children }) => {
       user,
       login,
       logout,
+      register,
       pokemonList,
       pokemonData,
       setPokemonData,

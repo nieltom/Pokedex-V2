@@ -72,6 +72,21 @@ async function authenticateToken(req, res, next) {
   }
 }
 
+// Helper para obter mapa de IDs de usuários para nomes
+async function getUserMap() {
+  try {
+    const authUsersUrl = process.env.AUTH_USERS_URL || 'http://localhost:5001/auth/users';
+    const response = await fetch(authUsersUrl);
+    if (response.ok) {
+      const users = await response.json();
+      return new Map(users.map(u => [u.id, u.username]));
+    }
+  } catch (error) {
+    logger.error('Erro ao buscar mapa de usuários do auth-service', error);
+  }
+  return new Map();
+}
+
 // Endpoints
 
 // GET /pokemon - Busca listagem de registros (com cache em memória)
@@ -89,10 +104,17 @@ app.get('/pokemon', authenticateToken, async (req, res) => {
       order: [['id', 'ASC']]
     });
 
+    const userMap = await getUserMap();
+    const pokemonsJson = pokemons.map(p => {
+      const json = p.toJSON();
+      json.ownerName = userMap.get(p.ownerId) || `Treinador #${p.ownerId}`;
+      return json;
+    });
+
     // Salva no cache
-    cache.set(POKEMON_CACHE_KEY, pokemons);
+    cache.set(POKEMON_CACHE_KEY, pokemonsJson);
     logger.info('Listagem de Pokémon carregada do banco e salva no cache', { userId: req.user.id });
-    return res.json(pokemons);
+    return res.json(pokemonsJson);
   } catch (error) {
     logger.error('Erro ao listar Pokémon', error);
     return res.status(500).json({ error: 'Erro ao listar Pokémon.' });
@@ -123,8 +145,12 @@ app.get('/pokemon/:query', authenticateToken, async (req, res) => {
       return res.status(404).json({ error: 'Pokémon não encontrado na base de dados.' });
     }
 
+    const userMap = await getUserMap();
+    const pokemonJson = pokemon.toJSON();
+    pokemonJson.ownerName = userMap.get(pokemon.ownerId) || `Treinador #${pokemon.ownerId}`;
+
     logger.info('Busca realizada com sucesso', { query: sanitizedQuery, pokemonId: pokemon.id });
-    return res.json(pokemon);
+    return res.json(pokemonJson);
   } catch (error) {
     logger.error('Erro ao buscar Pokémon', error, { query: sanitizedQuery });
     return res.status(500).json({ error: 'Erro ao buscar Pokémon.' });
@@ -165,13 +191,17 @@ app.post('/pokemon', authenticateToken, async (req, res) => {
 
     logger.info('Pokémon criado com sucesso', { pokemonId: newPokemon.id, ownerId: req.user.id });
 
+    const userMap = await getUserMap();
+    const newPokemonJson = newPokemon.toJSON();
+    newPokemonJson.ownerName = userMap.get(newPokemon.ownerId) || `Treinador #${newPokemon.ownerId}`;
+
     // Publica evento de escrita na fila
     publish('events', {
       event: 'recurso.criado',
-      pokemon: newPokemon // toJSON é chamado automaticamente
+      pokemon: newPokemonJson
     });
 
-    return res.status(211).json(newPokemon); // O PDF cita códigos adequados, 201 Created é ideal (retornamos JSON com status adequado)
+    return res.status(211).json(newPokemonJson);
   } catch (error) {
     logger.error('Erro ao criar Pokémon', error);
     return res.status(500).json({ error: 'Erro ao criar o Pokémon.' });
@@ -196,8 +226,8 @@ app.put('/pokemon/:id', authenticateToken, async (req, res) => {
       return res.status(404).json({ error: 'Pokémon não encontrado.' });
     }
 
-    // Restrição de autorização: Apenas o proprietário pode atualizar
-    if (pokemon.ownerId !== req.user.id) {
+    // Restrição de autorização: Apenas o proprietário ou admin pode atualizar
+    if (pokemon.ownerId !== req.user.id && req.user.role !== 'admin') {
       logger.warn('Tentativa não autorizada de atualizar Pokémon', { pokemonId, userId: req.user.id, ownerId: pokemon.ownerId });
       return res.status(403).json({ error: 'Acesso negado: Você não é o proprietário deste registro.' });
     }
@@ -216,13 +246,17 @@ app.put('/pokemon/:id', authenticateToken, async (req, res) => {
 
     logger.info('Pokémon atualizado com sucesso', { pokemonId, userId: req.user.id });
 
+    const userMap = await getUserMap();
+    const pokemonJson = pokemon.toJSON();
+    pokemonJson.ownerName = userMap.get(pokemon.ownerId) || `Treinador #${pokemon.ownerId}`;
+
     // Publica evento
     publish('events', {
       event: 'recurso.atualizado',
-      pokemon: pokemon
+      pokemon: pokemonJson
     });
 
-    return res.json(pokemon);
+    return res.json(pokemonJson);
   } catch (error) {
     logger.error('Erro ao atualizar Pokémon', error, { pokemonId });
     return res.status(500).json({ error: 'Erro ao atualizar o Pokémon.' });
@@ -239,13 +273,16 @@ app.delete('/pokemon/:id', authenticateToken, async (req, res) => {
       return res.status(404).json({ error: 'Pokémon não encontrado.' });
     }
 
-    // Restrição de autorização: Apenas o proprietário pode excluir
-    if (pokemon.ownerId !== req.user.id) {
+    // Restrição de autorização: Apenas o proprietário ou admin pode excluir
+    if (pokemon.ownerId !== req.user.id && req.user.role !== 'admin') {
       logger.warn('Tentativa não autorizada de excluir Pokémon', { pokemonId, userId: req.user.id, ownerId: pokemon.ownerId });
       return res.status(403).json({ error: 'Acesso negado: Você não é o proprietário deste registro.' });
     }
 
+    const userMap = await getUserMap();
     const pokemonData = pokemon.toJSON(); // Guarda dados estruturados para o evento
+    pokemonData.ownerName = userMap.get(pokemon.ownerId) || `Treinador #${pokemon.ownerId}`;
+
     await pokemon.destroy();
 
     // Invalida cache
